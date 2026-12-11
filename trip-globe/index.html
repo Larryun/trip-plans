@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two trips · 3D globe · Dec 2026 – Jan 2027</title>
+<script src="https://unpkg.com/d3@7.9.0/dist/d3.min.js"
+        integrity="sha384-CjloA8y00+1SDAUkjs099PVfnY2KmDC2BZnws9kh8D/lX1s46w6EPhpXdqMfjK6i" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js"
+        integrity="sha384-Ukv1p/xTma6P4/2bY5KzWBw+ydSpXmhCMtyciIQVDJ1RmOxtCYNMF1uXT9T63H67" crossorigin="anonymous"></script>
+<style>
+:root {
+  --bg:#020308; --panel:rgba(14,15,22,.80); --line:rgba(255,255,255,.10); --soft:rgba(255,255,255,.06);
+  --ink:#f0efec; --ink2:#c3c2b7; --muted:#8f8e86;
+  --flight:#3987e5; --train:#d95926; --bus:#199e70;
+}
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); overflow:hidden;
+  font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+canvas { position:fixed; inset:0; width:100vw; height:100vh; display:block; }
+#sky { z-index:0; } #scene { z-index:1; cursor:grab; touch-action:none; } #scene:active { cursor:grabbing; }
+.panel { position:fixed; z-index:2; top:16px; right:16px; bottom:16px; width:380px; display:flex; flex-direction:column; gap:12px;
+  background:var(--panel); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--line); border-radius:18px; padding:18px 18px 10px; }
+.eyebrow { font-size:.72rem; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); font-weight:650; }
+h1 { font-size:1.4rem; margin:2px 0 0; letter-spacing:-.01em; }
+.stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+.stat { background:var(--soft); border-radius:12px; padding:8px 10px; }
+.stat .k { font-size:.7rem; color:var(--muted); } .stat .v { font-size:1.15rem; font-weight:700; font-variant-numeric:tabular-nums; }
+.stat .u { font-size:.72rem; color:var(--ink2); }
+.controls { display:flex; gap:8px; }
+button.btn { flex:1; appearance:none; border:1px solid var(--line); background:var(--soft); color:var(--ink); border-radius:10px;
+  padding:8px 10px; font:inherit; font-weight:650; cursor:pointer; }
+button.btn.primary { background:var(--ink); color:#111; border-color:var(--ink); }
+button:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.scrub { background:var(--soft); border-radius:12px; padding:10px 12px 6px; }
+.scrub .when { display:flex; justify-content:space-between; align-items:baseline; } .scrub .when b { font-size:1rem; }
+.scrub .when span { font-size:.74rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+.scrub .where { font-size:.8rem; color:var(--ink2); margin:2px 0 6px; min-height:1.2em; }
+#scrub { -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:3px; margin:6px 0 4px; cursor:pointer; }
+#scrub::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 0 0 4px rgba(57,135,229,.45); }
+#scrub::-moz-range-thumb { width:16px; height:16px; border:0; border-radius:50%; background:#fff; box-shadow:0 0 0 4px rgba(57,135,229,.45); }
+#scrub:focus-visible { outline:2px solid var(--ink); outline-offset:4px; }
+.ticks { position:relative; height:14px; font-size:.66rem; color:var(--muted); }
+.ticks span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+.ticks span:first-child { transform:none; } .ticks span:last-child { transform:translateX(-100%); }
+.legend { display:flex; gap:14px; flex-wrap:wrap; font-size:.8rem; color:var(--ink2); }
+.legend span { display:inline-flex; align-items:center; gap:6px; }
+.sw { width:22px; height:0; border-top:3px solid; display:inline-block; }
+.sw.flight { border-color:var(--flight); border-top-style:dashed; } .sw.train { border-color:var(--train); } .sw.bus { border-color:var(--bus); border-top-style:dotted; }
+.list { overflow-y:auto; margin:0 -6px; padding:0 6px 6px; display:flex; flex-direction:column; gap:3px; }
+.trip { font-size:.7rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:650; margin:10px 8px 2px; }
+.trip:first-child { margin-top:0; }
+.item { display:grid; grid-template-columns:4px 1fr auto; gap:10px; align-items:start; padding:7px 8px; border-radius:10px; cursor:pointer;
+  border:1px solid transparent; background:none; color:inherit; font:inherit; text-align:left; width:100%; }
+.item:hover { background:var(--soft); } .item.on { background:rgba(255,255,255,.10); border-color:var(--line); }
+.bar { align-self:stretch; border-radius:2px; background:var(--ink); }
+.item .t { font-weight:650; } .item .s { font-size:.78rem; color:var(--ink2); } .item .d { font-size:.72rem; color:var(--muted); }
+.item .r { font-size:.76rem; color:var(--ink2); font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+.foot { font-size:.7rem; color:var(--muted); border-top:1px solid var(--line); padding-top:8px; } .foot a { color:var(--ink2); }
+#tip { position:fixed; z-index:3; pointer-events:none; display:none; max-width:260px; background:rgba(10,11,18,.94); border:1px solid var(--line);
+  border-radius:10px; padding:8px 10px; font-size:12.5px; line-height:1.4; }
+#tip b { font-size:13px; } #tip .m { color:var(--ink2); }
+#fallback { display:none; position:fixed; z-index:3; left:16px; top:16px; max-width:420px; background:var(--panel); border:1px solid var(--line);
+  border-radius:14px; padding:14px 16px; color:var(--ink2); }
+@media (max-width: 760px) {
+  .panel { top:auto; left:8px; right:8px; bottom:8px; width:auto; max-height:46vh; padding:14px 14px 8px; gap:10px; }
+  h1 { font-size:1.12rem; } .stat .v { font-size:1rem; }
+}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="scene" role="img" aria-label="3D globe with the route: San Jose, New York, Paris, Amsterdam, London, Hong Kong, Macau, then Tokyo, Taipei and San Francisco"></canvas>
+<div id="tip"></div>
+<div id="fallback">The globe needs the d3 and topojson scripts from unpkg.com. The trip list on the right still works.</div>
+
+<aside class="panel">
+  <div>
+    <div class="eyebrow">Dec 11, 2026 – Jan 6, 2027 · two trips</div>
+    <h1>Europe, then Tokyo</h1>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">Distance</div><div class="v" id="st-km">–</div><div class="u" id="st-mi">km</div></div>
+    <div class="stat"><div class="k">Legs</div><div class="v" id="st-legs">–</div><div class="u" id="st-mix"></div></div>
+    <div class="stat"><div class="k">Nights in cities</div><div class="v" id="st-nights">–</div><div class="u" id="st-air"></div></div>
+  </div>
+  <div class="controls">
+    <button class="btn primary" id="play" type="button">▶ Play the trips</button>
+    <button class="btn" id="overview" type="button">Overview</button>
+  </div>
+  <div class="scrub">
+    <div class="when"><b id="sc-date">Fri Dec 11</b><span id="sc-day">Day 1 of 27</span></div>
+    <div class="where" id="sc-where">San Jose · start</div>
+    <input type="range" id="scrub" min="0" max="27" step="0.005" value="0" aria-label="Trip timeline, Dec 11 to Jan 6">
+    <div class="ticks"><span style="left:0">Dec 11</span><span style="left:48.1%">Dec 24</span><span style="left:85.2%">Jan 3</span><span style="left:100%">Jan 6</span></div>
+  </div>
+  <div class="legend" aria-label="Legend">
+    <span><i class="sw flight"></i>Flight</span><span><i class="sw train"></i>Train</span><span><i class="sw bus"></i>Bus</span><span>● City, size = nights</span><span>☀ Real sun for each date</span>
+  </div>
+  <div class="list" id="list"></div>
+</aside>
+
+<script>
+(function () {
+  'use strict';
+  var COLOR = { flight: '#3987e5', train: '#d95926', bus: '#199e70' };
+  var MODE = { flight: 'Flight', train: 'Train', bus: 'Bus' };
+  // Cities. dx/dy/al place the label so close neighbours do not collide.
+  var C = {
+    sjc: { name: 'San Jose', code: 'SJC', lat: 37.3639, lng: -121.9289, kind: 'end', nights: 0, note: 'Start · Fri Dec 11', dx: 9, dy: 13, al: 'left' },
+    lax: { name: 'Los Angeles', code: 'LAX', lat: 33.9416, lng: -118.4085, kind: 'connect', nights: 0, note: 'Connection · Fri Dec 11', dx: 8, dy: 12, al: 'left' },
+    nyc: { name: 'New York', code: 'JFK', lat: 40.7128, lng: -74.0060, kind: 'stay', nights: 1, note: 'Sat Dec 12 – Sun Dec 13', dx: 10, dy: -6, al: 'left' },
+    par: { name: 'Paris', code: 'CDG', lat: 48.8566, lng: 2.3522, kind: 'stay', nights: 3, note: 'Mon Dec 14 – Thu Dec 17', dx: 8, dy: 15, al: 'left' },
+    ams: { name: 'Amsterdam', code: 'AMS', lat: 52.3676, lng: 4.9041, kind: 'stay', nights: 3, note: 'Thu Dec 17 – Sun Dec 20', dx: 9, dy: -8, al: 'left' },
+    lon: { name: 'London', code: 'LHR', lat: 51.5074, lng: -0.1278, kind: 'stay', nights: 3, note: 'Sun Dec 20 – Wed Dec 23', dx: -10, dy: -6, al: 'right' },
+    hkg: { name: 'Hong Kong', code: 'HKG', lat: 22.3080, lng: 113.9185, kind: 'connect', nights: 0, note: 'Connection · Thu Dec 24 and Sun Jan 3', dx: 9, dy: -6, al: 'left' },
+    mfm: { name: 'Macau', code: 'MFM', lat: 22.1987, lng: 113.5439, kind: 'pause', nights: 0, note: 'Between the two trips · Dec 24 – Jan 3', dx: -9, dy: 12, al: 'right' },
+    tyo: { name: 'Tokyo', code: 'NRT', lat: 35.6717, lng: 139.7650, kind: 'stay', nights: 3, note: 'Sun Jan 3 – Wed Jan 6', dx: 10, dy: -6, al: 'left' },
+    tpe: { name: 'Taipei', code: 'TPE', lat: 25.0797, lng: 121.2342, kind: 'connect', nights: 0, note: 'Connection · Wed Jan 6', dx: 9, dy: 4, al: 'left' },
+    sfo: { name: 'San Francisco', code: 'SFO', lat: 37.6213, lng: -122.3790, kind: 'end', nights: 0, note: 'Finish · Wed Jan 6', dx: -9, dy: -8, al: 'right' }
+  };
+  var TRIPS = [
+    { title: 'Europe · Dec 11–24, 2026', legs: [
+      { f: 'sjc', t: 'lax', mode: 'flight', date: 'Fri Dec 11' },
+      { f: 'lax', t: 'nyc', mode: 'flight', date: 'Fri Dec 11 → Sat Dec 12' },
+      { f: 'nyc', t: 'par', mode: 'flight', date: 'Sun Dec 13 → Mon Dec 14' },
+      { f: 'par', t: 'ams', mode: 'train', date: 'Thu Dec 17' },
+      { f: 'ams', t: 'lon', mode: 'train', date: 'Sun Dec 20' },
+      { f: 'lon', t: 'hkg', mode: 'flight', date: 'Wed Dec 23 → Thu Dec 24' },
+      { f: 'hkg', t: 'mfm', mode: 'bus', date: 'Thu Dec 24' } ] },
+    { title: 'Tokyo · Jan 3–6, 2027', legs: [
+      { f: 'mfm', t: 'hkg', mode: 'bus', date: 'Sun Jan 3' },
+      { f: 'hkg', t: 'tyo', mode: 'flight', date: 'Sun Jan 3' },
+      { f: 'tyo', t: 'tpe', mode: 'flight', date: 'Wed Jan 6' },
+      { f: 'tpe', t: 'sfo', mode: 'flight', date: 'Wed Jan 6' } ] }
+  ];
+  var OVERNIGHT = 4;
+
+  var RAD = Math.PI / 180;
+  function km(a, b) {
+    var h = Math.pow(Math.sin((b.lat - a.lat) * RAD / 2), 2) + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.pow(Math.sin((b.lng - a.lng) * RAD / 2), 2);
+    return 6371 * 2 * Math.asin(Math.sqrt(h));
+  }
+  function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
+  function rgba(hex, a) { var n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')'; }
+
+  var LEGS = [];
+  TRIPS.forEach(function (tr, ti) { tr.legs.forEach(function (l) { l.trip = ti; l.a = C[l.f]; l.b = C[l.t]; l.km = km(l.a, l.b); l.color = COLOR[l.mode]; LEGS.push(l); }); });
+  var total = LEGS.reduce(function (s, l) { return s + l.km; }, 0);
+  function count(m) { return LEGS.filter(function (l) { return l.mode === m; }).length; }
+  document.getElementById('st-km').textContent = fmt(total);
+  document.getElementById('st-mi').textContent = 'km · ' + fmt(total * 0.621371) + ' mi';
+  document.getElementById('st-legs').textContent = LEGS.length;
+  document.getElementById('st-mix').textContent = count('flight') + ' flights, ' + count('train') + ' trains, ' + count('bus') + ' buses';
+  document.getElementById('st-nights').textContent = Object.keys(C).reduce(function (s, k) { return s + C[k].nights; }, 0);
+  document.getElementById('st-air').textContent = '+ ' + OVERNIGHT + ' overnight flights';
+
+  // ----- timeline list: cities and legs in order, grouped by trip -----
+  var STEPS = [], list = document.getElementById('list');
+  function addRow(step, html, cls) {
+    var el = document.createElement('button');
+    el.type = 'button'; el.className = 'item ' + cls; el.innerHTML = html;
+    var n = STEPS.length;
+    el.addEventListener('click', function () { if (!window.d3) return; stopPlay(); go(n); });
+    step.el = el; STEPS.push(step); list.appendChild(el);
+  }
+  function cityRow(key) {
+    var c = C[key];
+    addRow({ type: 'city', key: key }, '<i class="bar"></i><div><div class="t">' + c.name + '</div><div class="s">' + c.note + '</div></div><div class="r">' +
+      (c.nights ? c.nights + ' nights' : '') + '</div>', 'stay');
+  }
+  TRIPS.forEach(function (tr, ti) {
+    var h = document.createElement('div'); h.className = 'trip'; h.textContent = tr.title; list.appendChild(h);
+    if (ti === 0) cityRow(tr.legs[0].f);
+    tr.legs.forEach(function (l) {
+      addRow({ type: 'leg', leg: l }, '<i class="bar" style="background:' + l.color + '"></i><div><div class="t">' + l.a.name + ' → ' + l.b.name + '</div><div class="s">' + MODE[l.mode] + ' · ' + l.date + '</div></div><div class="r">' + fmt(l.km) + ' km</div>', 'leg');
+      if (C[l.t].kind !== 'connect') cityRow(l.t);
+    });
+  });
+
+  if (!window.d3) { document.getElementById('fallback').style.display = 'block'; return; }
+  var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ===================== the camera basis =====================
+  // view.lon/lat is the point at the centre of the globe. E, N, F are east, north and towards-the-viewer at that point.
+  var view = { lon: 30, lat: 25, k: 1 }, E = [0, 1, 0], N = [0, 0, 1], F = [1, 0, 0];
+  function setBasis() {
+    var l = view.lon * RAD, f = view.lat * RAD, sl = Math.sin(l), cl = Math.cos(l), sf = Math.sin(f), cf = Math.cos(f);
+    E = [-sl, cl, 0]; N = [-sf * cl, -sf * sl, cf]; F = [cf * cl, cf * sl, sf];
+  }
+  function vec(lng, lat) { var l = lng * RAD, f = lat * RAD, cf = Math.cos(f); return [cf * Math.cos(l), cf * Math.sin(l), Math.sin(f)]; }
+
+  // ===================== the sky: a 3D star sphere =====================
+  // Real bright stars (RA, Dec in degrees, visual magnitude, B-V colour index). The sky turns with the globe, like a camera in orbit.
+  var BRIGHT = [
+    ['Sirius', 101.29, -16.72, -1.46, 0.00], ['Canopus', 95.99, -52.70, -0.74, 0.15], ['Rigil Kentaurus', 219.90, -60.83, -0.27, 0.71],
+    ['Arcturus', 213.92, 19.18, -0.05, 1.23], ['Vega', 279.23, 38.78, 0.03, 0.00], ['Capella', 79.17, 46.00, 0.08, 0.80], ['Rigel', 78.63, -8.20, 0.13, -0.03],
+    ['Procyon', 114.83, 5.22, 0.34, 0.42], ['Achernar', 24.43, -57.24, 0.46, -0.16], ['Betelgeuse', 88.79, 7.41, 0.50, 1.85], ['Hadar', 210.96, -60.37, 0.61, -0.23],
+    ['Altair', 297.70, 8.87, 0.76, 0.22], ['Acrux', 186.65, -63.10, 0.77, -0.24], ['Aldebaran', 68.98, 16.51, 0.86, 1.54], ['Antares', 247.35, -26.43, 0.96, 1.83],
+    ['Spica', 201.30, -11.16, 1.04, -0.23], ['Pollux', 116.33, 28.03, 1.14, 1.00], ['Fomalhaut', 344.41, -29.62, 1.16, 0.09], ['Deneb', 310.36, 45.28, 1.25, 0.09],
+    ['Mimosa', 191.93, -59.69, 1.25, -0.24], ['Regulus', 152.09, 11.97, 1.35, -0.11], ['Castor', 113.65, 31.89, 1.58, 0.03], ['Gacrux', 187.79, -57.11, 1.63, 1.60],
+    ['Shaula', 263.40, -37.10, 1.62, -0.22], ['Bellatrix', 81.28, 6.35, 1.64, -0.22], ['Elnath', 81.57, 28.61, 1.65, -0.13], ['Alnilam', 84.05, -1.20, 1.69, -0.18],
+    ['Alnitak', 85.19, -1.94, 1.77, -0.21], ['Alioth', 193.51, 55.96, 1.77, -0.02], ['Dubhe', 165.93, 61.75, 1.79, 1.07], ['Mirfak', 51.08, 49.86, 1.79, 0.48],
+    ['Alkaid', 206.89, 49.31, 1.86, -0.19], ['Alhena', 99.43, 16.40, 1.93, 0.00], ['Peacock', 306.41, -56.73, 1.94, -0.20], ['Polaris', 37.95, 89.26, 1.98, 0.60],
+    ['Alphard', 141.90, -8.66, 1.98, 1.44], ['Hamal', 31.79, 23.46, 2.00, 1.15], ['Saiph', 86.94, -9.67, 2.09, -0.18], ['Mintaka', 83.00, -0.30, 2.23, -0.22],
+    ['Schedar', 10.13, 56.54, 2.24, 1.17], ['Mizar', 200.98, 54.93, 2.27, 0.02], ['Caph', 2.29, 59.15, 2.28, 0.34], ['Merak', 165.46, 56.38, 2.37, -0.02],
+    ['Phecda', 178.46, 53.69, 2.44, 0.00], ['Gamma Cas', 14.18, 60.72, 2.47, -0.15], ['Ruchbah', 21.45, 60.24, 2.68, 0.13], ['Delta Cru', 183.79, -58.75, 2.79, -0.23],
+    ['Megrez', 183.86, 57.03, 3.31, 0.08], ['Segin', 28.60, 63.67, 3.35, -0.15],
+    ['Alcyone', 56.87, 24.10, 2.87, -0.09], ['Atlas', 57.29, 24.05, 3.62, -0.08], ['Electra', 56.22, 24.11, 3.70, -0.11], ['Maia', 56.46, 24.37, 3.87, -0.07],
+    ['Merope', 56.58, 23.95, 4.18, -0.06], ['Taygeta', 56.30, 24.47, 4.29, -0.11]
+  ];
+  var FIGURES = [['Betelgeuse', 'Bellatrix'], ['Bellatrix', 'Mintaka'], ['Mintaka', 'Alnilam'], ['Alnilam', 'Alnitak'], ['Alnitak', 'Saiph'], ['Saiph', 'Rigel'],
+    ['Rigel', 'Mintaka'], ['Betelgeuse', 'Alnitak'], ['Dubhe', 'Merak'], ['Merak', 'Phecda'], ['Phecda', 'Megrez'], ['Megrez', 'Dubhe'], ['Megrez', 'Alioth'],
+    ['Alioth', 'Mizar'], ['Mizar', 'Alkaid'], ['Caph', 'Schedar'], ['Schedar', 'Gamma Cas'], ['Gamma Cas', 'Ruchbah'], ['Ruchbah', 'Segin'],
+    ['Acrux', 'Gacrux'], ['Mimosa', 'Delta Cru'], ['Castor', 'Pollux']];
+  // Galaxies and nebulae: RA, Dec, angular radius (deg), colour, strength, stretch, tilt
+  var FUZZ = [[80.9, -69.8, 4.5, [205, 212, 255], 0.16, 1.4, 0.4], [13.2, -72.8, 2.2, [205, 212, 255], 0.13, 1.6, 0.9], [10.7, 41.3, 1.8, [225, 218, 255], 0.16, 3.2, 0.6],
+    [83.8, -5.4, 0.9, [255, 120, 150], 0.20, 1.2, 0.0], [161.3, -59.9, 1.6, [255, 110, 140], 0.16, 1.3, 0.3], [270.9, -24.4, 1.0, [255, 125, 150], 0.14, 1.5, 0.2]];
+
+  function bvRGB(bv) {
+    var T = [[-0.30, 155, 176, 255], [0.00, 202, 216, 255], [0.30, 248, 247, 255], [0.60, 255, 244, 232], [0.90, 255, 226, 190], [1.20, 255, 208, 152], [1.80, 255, 186, 112]];
+    if (bv <= T[0][0]) return T[0].slice(1);
+    for (var i = 1; i < T.length; i++) if (bv <= T[i][0]) {
+      var a = T[i - 1], b = T[i], u = (bv - a[0]) / (b[0] - a[0]);
+      return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u];
+    }
+    return T[T.length - 1].slice(1);
+  }
+  var seed = 1211;
+  function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+  function gauss() { var u = 1 - rnd(), v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  // galactic (l, b) to equatorial (RA, Dec), J2000
+  var AG = 192.85948 * RAD, DG = 27.12825 * RAD, LN = 122.93192 * RAD;
+  function gal2eq(l, b) {
+    l *= RAD; b *= RAD;
+    var sd = Math.sin(b) * Math.sin(DG) + Math.cos(b) * Math.cos(DG) * Math.cos(LN - l);
+    var ra = AG + Math.atan2(Math.cos(b) * Math.sin(LN - l), Math.sin(b) * Math.cos(DG) - Math.cos(b) * Math.sin(DG) * Math.cos(LN - l));
+    return [ra / RAD, Math.asin(sd) / RAD];
+  }
+
+  // Point stars go into a pixel buffer: field stars (magnitude 3.6-8.5, power-law counts) and resolved Milky Way stars.
+  var NPT = 0, PX, PY, PZ, PR, PG, PB;
+  (function buildStars() {
+    var NF = 22000, NM = 60000, n = NF + NM;
+    PX = new Float32Array(n); PY = new Float32Array(n); PZ = new Float32Array(n); PR = new Float32Array(n); PG = new Float32Array(n); PB = new Float32Array(n);
+    var a = Math.pow(10, 0.45 * 3.6), b = Math.pow(10, 0.45 * 8.5);
+    function put(v, rgb, I) { PX[NPT] = v[0]; PY[NPT] = v[1]; PZ[NPT] = v[2]; PR[NPT] = rgb[0] * I; PG[NPT] = rgb[1] * I; PB[NPT] = rgb[2] * I; NPT++; }
+    for (var i = 0; i < NF; i++) {
+      var z = 2 * rnd() - 1, t = 2 * Math.PI * rnd(), s = Math.sqrt(1 - z * z);
+      var m = Math.log(a + rnd() * (b - a)) / Math.LN10 / 0.45;
+      var I = Math.min(1, Math.sqrt(Math.pow(10, -0.4 * (m - 1.2))));
+      put([s * Math.cos(t), s * Math.sin(t), z], bvRGB(Math.max(-0.3, Math.min(1.8, 0.65 + gauss() * 0.42))), I);
+    }
+    for (i = 0; i < NM; i++) {
+      var l = rnd() < 0.45 ? gauss() * 38 : rnd() * 360 - 180;
+      l = ((l + 540) % 360) - 180;
+      var bulge = Math.exp(-(l / 24) * (l / 24)), bb = gauss() * (2.6 + 5.5 * bulge);
+      var lane = 1.4 + 0.9 * Math.sin(l * 0.21) + 0.6 * Math.sin(l * 0.57 + 1.3);
+      if (l > -35 && l < 85 && Math.abs(bb - 0.6 * Math.sin(l * 0.05)) < lane && rnd() < 0.78) continue;  // the dark dust lanes (Great Rift)
+      var eq = gal2eq(l, bb), warm = 0.55 * bulge + 0.15 * rnd();
+      var col = [210 + 45 * warm, 212 + 25 * warm, 255 - 70 * warm];
+      put(vec(eq[0], eq[1]), col, 0.05 + 0.20 * Math.pow(rnd(), 2.2) + 0.10 * bulge);
+    }
+  })();
+  BRIGHT.forEach(function (s) { s.v = vec(s[1], s[2]); s.rgb = bvRGB(s[4]); });
+  var BYNAME = {}; BRIGHT.forEach(function (s) { BYNAME[s[0]] = s; });
+  FUZZ.forEach(function (f) { f.v = vec(f[0], f[1]); });
+  var GLOW = [];  // diffuse Milky Way light along the galactic plane
+  for (var gl = -180; gl < 180; gl += 6) {
+    var bulgeG = Math.exp(-(gl / 30) * (gl / 30)), e2 = gal2eq(gl, 0);
+    GLOW.push({ v: vec(e2[0], e2[1]), r: 7 + 7 * bulgeG, a: 0.030 + 0.070 * bulgeG, warm: bulgeG });
+  }
+
+  var sky = document.getElementById('sky'), scene = document.getElementById('scene');
+  var sctx = sky.getContext('2d'), ctx = scene.getContext('2d');
+  var W = 0, H = 0, DPR = 1, cx = 0, cy = 0, R0 = 1, FOC = 600, IMG = null, BASE = null;
+
+  function drawSky() {
+    var d = IMG.data;
+    d.set(BASE);
+    var ex = E[0], ey = E[1], ez = E[2], nx = N[0], ny = N[1], nz = N[2], fx = F[0], fy = F[1], fz = F[2];
+    for (var i = 0; i < NPT; i++) {
+      var x = PX[i], y = PY[i], z = PZ[i];
+      var dep = -(x * fx + y * fy + z * fz);           // stars behind the globe, away from the viewer
+      if (dep < 0.08) continue;
+      var sx = (cx + FOC * (x * ex + y * ey + z * ez) / dep) | 0, sy = (cy - FOC * (x * nx + y * ny + z * nz) / dep) | 0;
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+      var o = (sy * W + sx) * 4;
+      d[o] += PR[i]; d[o + 1] += PG[i]; d[o + 2] += PB[i];
+    }
+    sctx.putImageData(IMG, 0, 0);
+    sctx.globalCompositeOperation = 'lighter';
+    function proj(v) {
+      var dep = -(v[0] * fx + v[1] * fy + v[2] * fz);
+      if (dep < 0.08) return null;
+      return [cx + FOC * (v[0] * ex + v[1] * ey + v[2] * ez) / dep, cy - FOC * (v[0] * nx + v[1] * ny + v[2] * nz) / dep, dep];
+    }
+    GLOW.forEach(function (g) {
+      var p = proj(g.v); if (!p) return;
+      var r = FOC * Math.tan(g.r * RAD) / p[2];
+      if (p[0] < -r || p[1] < -r || p[0] > W + r || p[1] > H + r) return;
+      var gr = sctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+      var c = 'rgba(' + Math.round(170 + 70 * g.warm) + ',' + Math.round(175 + 40 * g.warm) + ',' + Math.round(230 - 40 * g.warm) + ',';
+      gr.addColorStop(0, c + g.a + ')'); gr.addColorStop(1, c + '0)');
+      sctx.fillStyle = gr; sctx.fillRect(p[0] - r, p[1] - r, 2 * r, 2 * r);
+    });
+    FUZZ.forEach(function (f) {
+      var p = proj(f.v); if (!p) return;
+      var r = FOC * Math.tan(f[2] * RAD) / p[2];
+      if (p[0] < -3 * r || p[1] < -3 * r || p[0] > W + 3 * r || p[1] > H + 3 * r) return;
+      sctx.save(); sctx.translate(p[0], p[1]); sctx.rotate(f[6]); sctx.scale(f[5], 1);
+      var gr = sctx.createRadialGradient(0, 0, 0, 0, 0, r), c = 'rgba(' + f[3][0] + ',' + f[3][1] + ',' + f[3][2] + ',';
+      gr.addColorStop(0, c + f[4] + ')'); gr.addColorStop(0.4, c + (f[4] * 0.35) + ')'); gr.addColorStop(1, c + '0)');
+      sctx.fillStyle = gr; sctx.beginPath(); sctx.arc(0, 0, r, 0, 2 * Math.PI); sctx.fill(); sctx.restore();
+    });
+    (function () {  // the sun, when it sits on the far side of the globe
+      var p = proj(SUN); if (!p) return;
+      var r = 220;
+      var gr = sctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+      gr.addColorStop(0, 'rgba(255,252,240,1)'); gr.addColorStop(0.04, 'rgba(255,246,222,0.95)'); gr.addColorStop(0.12, 'rgba(255,224,176,0.28)');
+      gr.addColorStop(0.4, 'rgba(255,200,150,0.07)'); gr.addColorStop(1, 'rgba(255,190,140,0)');
+      sctx.fillStyle = gr; sctx.fillRect(p[0] - r, p[1] - r, 2 * r, 2 * r);
+    })();
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.strokeStyle = 'rgba(150,170,225,0.10)'; sctx.lineWidth = 0.7; sctx.beginPath();
+    FIGURES.forEach(function (fg) {
+      var a = proj(BYNAME[fg[0]].v), b = proj(BYNAME[fg[1]].v);
+      if (a && b) { sctx.moveTo(a[0], a[1]); sctx.lineTo(b[0], b[1]); }
+    });
+    sctx.stroke();
+    sctx.globalCompositeOperation = 'lighter';
+    BRIGHT.forEach(function (s) {
+      var p = proj(s.v); if (!p) return;
+      if (p[0] < -20 || p[1] < -20 || p[0] > W + 20 || p[1] > H + 20) return;
+      var m = s[3], c = s.rgb, size = Math.max(0.7, 2.3 - 0.42 * m), halo = size * (m < 1 ? 5.5 : 3.5);
+      var col = 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',';
+      var gr = sctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], halo);
+      gr.addColorStop(0, col + '0.9)'); gr.addColorStop(0.18, col + '0.35)'); gr.addColorStop(1, col + '0)');
+      sctx.fillStyle = gr; sctx.fillRect(p[0] - halo, p[1] - halo, 2 * halo, 2 * halo);
+      sctx.fillStyle = 'rgba(255,255,255,0.95)'; sctx.beginPath(); sctx.arc(p[0], p[1], size * 0.55, 0, 2 * Math.PI); sctx.fill();
+      if (m < 0.6) {  // faint diffraction spikes on the brightest few
+        sctx.strokeStyle = col + '0.22)'; sctx.lineWidth = 0.6; sctx.beginPath();
+        sctx.moveTo(p[0] - halo * 1.6, p[1]); sctx.lineTo(p[0] + halo * 1.6, p[1]); sctx.moveTo(p[0], p[1] - halo * 1.6); sctx.lineTo(p[0], p[1] + halo * 1.6); sctx.stroke();
+      }
+    });
+    sctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ===================== the globe: a stylised vector map =====================
+  var MAP110 = null, MAP50 = null;
+  var projection = d3.geoOrthographic().clipAngle(90).precision(0.6);
+  var path = d3.geoPath(projection, ctx);
+  var GRAT = d3.geoGraticule10();
+  function loadMap(url, hash, done) {
+    if (!window.fetch || !window.topojson) return;
+    fetch(url, { integrity: hash, mode: 'cors' }).then(function (r) { return r.json(); }).then(function (t) {
+      done({ land: topojson.feature(t, t.objects.land), borders: topojson.mesh(t, t.objects.countries, function (a, b) { return a !== b; }) });
+    }).catch(function () {});
+  }
+  loadMap('https://unpkg.com/world-atlas@2.0.2/countries-110m.json', 'sha384-yOCJ+8ShBm8UDqtAVtAvxTDDf4gXo5edxl/YG0FmVC5OTmqVLl7utuVGBDEeZWHf', function (m) {
+    MAP110 = m;
+    loadMap('https://unpkg.com/world-atlas@2.0.2/countries-50m.json', 'sha384-Aw4s9pX1PTPntIYkZ/qV9IYiF5Gv8eTl6Dd/TT56zfO1Wwd+owFwYUuuXNUMrWkc', function (m2) { MAP50 = m2; });
+  });
+
+  // The sun for a moment in time (low-precision solar position, good to about a degree).
+  var SUN = [1, 0, 0];
+  function sunAt(ms) {
+    var d = (ms - Date.UTC(2000, 0, 1, 12)) / 864e5, g = (357.529 + 0.98560028 * d) * RAD, q = 280.459 + 0.98564736 * d;
+    var L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * RAD, e = (23.439 - 0.00000036 * d) * RAD;
+    var ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) / RAD, dec = Math.asin(Math.sin(e) * Math.sin(L)) / RAD;
+    var gmst = ((18.697374558 + 24.06570982441908 * d) % 24 + 24) % 24;
+    return [((ra - gmst * 15) % 360 + 540) % 360 - 180, dec];
+  }
+
+  function layout() {
+    W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio || 1, 2);
+    scene.width = W * DPR; scene.height = H * DPR;
+    sky.width = W; sky.height = H;
+    var narrow = W <= 760;
+    cx = narrow ? W / 2 : (W - 400) / 2 + 8; cy = narrow ? H * 0.3 : H / 2;
+    R0 = narrow ? Math.min(W * 0.42, H * 0.26) : Math.min((W - 400) * 0.40, H * 0.40);
+    FOC = Math.max(W, H) / (2 * Math.tan(36 * RAD));
+    IMG = sctx.createImageData(W, H);
+    BASE = new Uint8ClampedArray(W * H * 4);
+    for (var i = 0; i < W * H; i++) { BASE[i * 4] = 2; BASE[i * 4 + 1] = 3; BASE[i * 4 + 2] = 8; BASE[i * 4 + 3] = 255; }
+  }
+  function R() { return R0 * view.k; }
+  function P(lng, lat, h) {
+    var v = vec(lng, lat);
+    var x = v[0] * E[0] + v[1] * E[1] + v[2] * E[2], y = -(v[0] * N[0] + v[1] * N[1] + v[2] * N[2]), z = v[0] * F[0] + v[1] * F[1] + v[2] * F[2];
+    var s = 1 + (h || 0), rr = R();
+    return { x: cx + rr * s * x, y: cy + rr * s * y, z: z, vis: z > 0 || (x * x + y * y) * s * s > 1 };
+  }
+  // Smooth day/night shade: for each pixel of the disc, the surface normal is known in orthographic view,
+  // so darkness follows the true sun angle with a soft twilight band. Drawn small, then scaled up smoothly.
+  var SHADE_N = 220, shadeCv = document.createElement('canvas'); shadeCv.width = shadeCv.height = SHADE_N;
+  var shadeCtx = shadeCv.getContext('2d'), shadeImg = shadeCtx.createImageData(SHADE_N, SHADE_N);
+  function paintShade() {
+    var sx = SUN[0] * E[0] + SUN[1] * E[1] + SUN[2] * E[2], sy = SUN[0] * N[0] + SUN[1] * N[1] + SUN[2] * N[2], sz = SUN[0] * F[0] + SUN[1] * F[1] + SUN[2] * F[2];
+    var d = shadeImg.data, h = SHADE_N / 2;
+    for (var j = 0; j < SHADE_N; j++) {
+      var y = (h - j - 0.5) / h;
+      for (var i = 0; i < SHADE_N; i++) {
+        var x = (i + 0.5 - h) / h, rr2 = x * x + y * y, o = (j * SHADE_N + i) * 4;
+        if (rr2 > 1.02) { d[o + 3] = 0; continue; }
+        var z = Math.sqrt(Math.max(0, 1 - rr2)), c = x * sx + y * sy + z * sz;     // cos of the sun angle at this point
+        var dark = Math.max(0, Math.min(1, (0.10 - c) / 0.42)); dark = dark * dark * (3 - 2 * dark);   // smoothstep
+        var warm = Math.exp(-((c + 0.02) / 0.09) * ((c + 0.02) / 0.09)) * 0.16;
+        var a = Math.max(dark * 0.66, warm);
+        var wmix = a > 0 ? warm / a : 0;
+        d[o] = 2 + 248 * wmix; d[o + 1] = 4 + 136 * wmix; d[o + 2] = 18 + 60 * wmix; d[o + 3] = Math.round(255 * a);
+      }
+    }
+    shadeCtx.putImageData(shadeImg, 0, 0);
+  }
+  function nightness(v) { var d = v[0] * SUN[0] + v[1] * SUN[1] + v[2] * SUN[2]; return Math.max(0, Math.min(1, (-d + 0.02) / 0.14)); }
+
+  function drawGlobe(sunLL) {
+    var rr = R();
+    projection.translate([cx, cy]).scale(rr).rotate([-view.lon, -view.lat]);
+    var glow = ctx.createRadialGradient(cx, cy, rr * 0.95, cx, cy, rr * 1.22);
+    glow.addColorStop(0, 'rgba(110,160,255,0.40)'); glow.addColorStop(0.3, 'rgba(90,130,255,0.13)'); glow.addColorStop(1, 'rgba(60,90,255,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, rr * 1.22, 0, 2 * Math.PI); ctx.fill();
+    // light comes from the sun's side of the disc
+    var sx = SUN[0] * E[0] + SUN[1] * E[1] + SUN[2] * E[2], sy = -(SUN[0] * N[0] + SUN[1] * N[1] + SUN[2] * N[2]);
+    var lx = cx + rr * 0.45 * sx, ly = cy + rr * 0.45 * sy;
+    var sea = ctx.createRadialGradient(lx, ly, rr * 0.05, cx, cy, rr * 1.1);
+    sea.addColorStop(0, '#1a3770'); sea.addColorStop(0.6, '#0c1c48'); sea.addColorStop(1, '#050b22');
+    ctx.fillStyle = sea; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 2 * Math.PI); ctx.fill();
+    ctx.beginPath(); path(GRAT); ctx.strokeStyle = 'rgba(160,190,255,0.07)'; ctx.lineWidth = 0.6; ctx.stroke();
+    var map = (view.k >= 1.7 && MAP50) ? MAP50 : (MAP110 || MAP50);
+    if (map) {
+      var land = ctx.createRadialGradient(lx, ly, rr * 0.05, cx, cy, rr * 1.1);
+      land.addColorStop(0, '#566d9c'); land.addColorStop(0.6, '#33456f'); land.addColorStop(1, '#1a2440');
+      ctx.beginPath(); path(map.land); ctx.fillStyle = land; ctx.fill();
+      ctx.strokeStyle = 'rgba(175,200,255,0.55)'; ctx.lineWidth = 0.7; ctx.stroke();
+      ctx.beginPath(); path(map.borders); ctx.strokeStyle = 'rgba(175,200,255,0.20)'; ctx.lineWidth = 0.5; ctx.stroke();
+    }
+    // night side: the smooth shade, clipped to the disc
+    paintShade();
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 2 * Math.PI); ctx.clip();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(shadeCv, cx - rr, cy - rr, 2 * rr, 2 * rr);
+    ctx.restore();
+    var rim = ctx.createRadialGradient(cx, cy, rr * 0.80, cx, cy, rr);
+    rim.addColorStop(0, 'rgba(120,160,255,0)'); rim.addColorStop(1, 'rgba(140,180,255,0.30)');
+    ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 2 * Math.PI); ctx.fill();
+    var spec = ctx.createRadialGradient(lx, ly, 0, lx, ly, rr * 0.55);
+    spec.addColorStop(0, 'rgba(255,255,255,0.08)'); spec.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = spec; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  // ===================== the timeline =====================
+  // Day 0 is Fri Dec 11, 2026. Each leg moves inside a fixed slot of its day (not its real time).
+  var T0 = Date.UTC(2026, 11, 11), TOTAL = 27;
+  var SLOT = [[0.55, 0.70], [0.75, 1.30], [2.70, 3.30], [6.35, 6.55], [9.45, 9.65], [12.75, 13.40], [13.50, 13.62],
+              [23.35, 23.45], [23.50, 23.75], [26.55, 26.70], [26.78, 26.98]];
+  LEGS.forEach(function (l, i) {
+    l.w0 = SLOT[i][0]; l.w1 = SLOT[i][1];
+    var n = Math.max(24, Math.min(160, Math.round(l.km / 70))), ip = d3.geoInterpolate([l.a.lng, l.a.lat], [l.b.lng, l.b.lat]);
+    l.H = l.mode === 'flight' ? Math.min(0.34, 0.05 + l.km / 32000) : 0.004;
+    l.pts = [];
+    for (var j = 0; j <= n; j++) { var t = j / n, q = ip(t); l.pts.push([q[0], q[1], l.H * Math.sin(Math.PI * t)]); }
+  });
+  var now = 0;  // timeline position in days
+  function stateAt(t) {
+    var city = C[LEGS[0].f], lastLeg = null;
+    for (var i = 0; i < LEGS.length; i++) {
+      var l = LEGS[i];
+      if (t >= l.w0 && t < l.w1) return { leg: l, u: (t - l.w0) / (l.w1 - l.w0) };
+      if (t >= l.w1) { city = l.b; lastLeg = l; }
+    }
+    return { city: city, after: lastLeg };
+  }
+  function dateLabel(t) {
+    var d = new Date(T0 + Math.floor(Math.min(TOTAL - 0.001, t)) * 864e5);
+    return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(',', '');
+  }
+  function whereLabel(s) {
+    if (s.leg) return s.leg.a.name + ' → ' + s.leg.b.name + ' · ' + MODE[s.leg.mode];
+    var c = s.city;
+    if (c.kind === 'connect') return 'Connection in ' + c.name;
+    if (c.kind === 'pause') return c.name + ' · between the two trips';
+    if (c.kind === 'end') return c.name + (s.after ? ' · finish' : ' · start');
+    return 'In ' + c.name;
+  }
+  function pointOnLeg(l, u) {
+    var n = l.pts.length - 1, f = u * n, i = Math.min(n - 1, Math.floor(f)), w = f - i, a = l.pts[i], b = l.pts[i + 1];
+    var dl = ((b[0] - a[0] + 540) % 360) - 180;
+    return [a[0] + dl * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w];
+  }
+
+  // ===================== routes, vehicles, cities, landmarks =====================
+  var sel = null, focusCity = null, timelineOn = false;
+  function runs(pts) {
+    var out = [], cur = null, back = [], bcur = null;
+    for (var i = 0; i < pts.length; i++) {
+      var p = P(pts[i][0], pts[i][1], pts[i][2]);
+      if (p.vis) { if (!cur) { cur = []; out.push(cur); } cur.push(p); bcur = null; }
+      else { cur = null; if (!bcur) { bcur = []; back.push(bcur); } bcur.push(p); }
+    }
+    return { front: out, back: back };
+  }
+  function strokeRuns(rs, style, width, dash, offset) {
+    ctx.strokeStyle = style; ctx.lineWidth = width; ctx.setLineDash(dash || []); ctx.lineDashOffset = offset || 0;
+    rs.forEach(function (run) {
+      if (run.length < 2) return;
+      ctx.beginPath(); ctx.moveTo(run[0].x, run[0].y);
+      for (var i = 1; i < run.length; i++) ctx.lineTo(run[i].x, run[i].y);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+  }
+  function drawArcs(t) {
+    var k = Math.sqrt(view.k);
+    LEGS.forEach(function (l) {
+      var rs = runs(l.pts); l.proj = rs.front;
+      var a = 1;
+      if (timelineOn) a = now >= l.w1 ? 0.9 : (sel === l ? 1 : 0.28);
+      else if (sel !== null && sel !== l) a = 0.22;
+      strokeRuns(rs.back, rgba(l.color, 0.10 * a), 1);
+      var dash = l.mode === 'flight' ? [9 * k, 6 * k] : l.mode === 'bus' ? [2, 4] : [];
+      strokeRuns(rs.front, rgba(l.color, 0.20 * a), (sel === l ? 7 : 5) * k);
+      strokeRuns(rs.front, rgba(l.color, a), (sel === l ? 2.2 : 1.5) * k, dash, l.mode === 'flight' && !REDUCED ? -t * 0.03 : 0);
+    });
+  }
+  function drawVehicle(s) {
+    if (!s.leg) return;
+    var l = s.leg, a = pointOnLeg(l, s.u), b = pointOnLeg(l, Math.min(1, s.u + 0.01));
+    var p = P(a[0], a[1], a[2]), q = P(b[0], b[1], b[2]);
+    if (!p.vis) return;
+    var hx = q.x - p.x, hy = q.y - p.y, hl = Math.hypot(hx, hy) || 1; hx /= hl; hy /= hl;
+    var sc = 0.95 + 0.25 * Math.sqrt(view.k);
+    ctx.save();
+    ctx.setTransform(DPR * hx * sc, DPR * hy * sc, -DPR * hy * sc, DPR * hx * sc, DPR * p.x, DPR * p.y);
+    ctx.shadowColor = l.color; ctx.shadowBlur = 12;
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = l.color; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    if (l.mode === 'flight') {
+      var PL = [[10, 0], [6, -1.4], [1, -1.4], [-3, -9], [-5.5, -9], [-2.5, -1.4], [-7, -1.4], [-9, -4.5], [-10.5, -4.5], [-9, -0.8], [-9, 0.8], [-10.5, 4.5],
+                [-9, 4.5], [-7, 1.4], [-2.5, 1.4], [-5.5, 9], [-3, 9], [1, 1.4], [6, 1.4]];
+      ctx.moveTo(PL[0][0], PL[0][1]); for (var i = 1; i < PL.length; i++) ctx.lineTo(PL[i][0], PL[i][1]); ctx.closePath();
+      ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+    } else if (l.mode === 'train') {
+      ctx.moveTo(-12, -3.6); ctx.lineTo(7, -3.6); ctx.quadraticCurveTo(13, -3.2, 13, 0); ctx.quadraticCurveTo(13, 3.2, 7, 3.6); ctx.lineTo(-12, 3.6); ctx.closePath();
+      ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+      ctx.fillStyle = l.color; ctx.fillRect(-12, -0.7, 20, 1.4);
+    } else {
+      ctx.moveTo(-8, -4); ctx.lineTo(7, -4); ctx.quadraticCurveTo(9, -4, 9, -2); ctx.lineTo(9, 2); ctx.quadraticCurveTo(9, 4, 7, 4); ctx.lineTo(-8, 4); ctx.closePath();
+      ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+      ctx.fillStyle = l.color; for (var w = -6; w < 6; w += 3.2) ctx.fillRect(w, -2.6, 2.2, 5.2);
+    }
+    ctx.restore();
+  }
+  function cityRadius(c) { return (c.kind === 'connect' ? 2.4 : c.kind === 'stay' ? 3 + c.nights * 1.1 : 3.6) * Math.sqrt(view.k); }
+
+  // Landmark icons: an emoji badge on a short stem above each city.
+  var ICON = { par: '🗼', lon: '🎡', ams: '🌷', nyc: '🗽', sfo: '🌉', tyo: '⛩️', hkg: '🏙️', mfm: '🏮', tpe: '🧋', lax: '🌴' };
+  var EMOJI_FONT = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
+  // Each emoji is drawn once off-screen, cropped to its visible pixels, and used as an image, so it centres exactly on every platform.
+  var SPRITE = {};
+  function sprite(ch) {
+    if (SPRITE[ch] !== undefined) return SPRITE[ch];
+    var S = 96, cv = document.createElement('canvas'); cv.width = cv.height = S;
+    var g = cv.getContext('2d');
+    g.font = '64px ' + EMOJI_FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+    g.fillText(ch, S / 2, S / 2);
+    var img = g.getImageData(0, 0, S, S), d = img && img.data, x0 = S, y0 = S, x1 = -1, y1 = -1;
+    if (d) for (var y = 0; y < S; y++) for (var x = 0; x < S; x++) if (d[(y * S + x) * 4 + 3] > 24) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (x1 < x0) { SPRITE[ch] = null; return null; }
+    var w = x1 - x0 + 1, h = y1 - y0 + 1, out = document.createElement('canvas'); out.width = w; out.height = h;
+    out.getContext('2d').drawImage(cv, x0, y0, w, h, 0, 0, w, h);
+    SPRITE[ch] = { cv: out, w: w, h: h };
+    return SPRITE[ch];
+  }
+  function drawLandmarks() {
+    var ks = Math.min(1.5, 0.85 + 0.2 * Math.sqrt(view.k));
+    Object.keys(ICON).forEach(function (key) {
+      var c = C[key], p = c.p;
+      if (!p || p.z <= 0.12) return;
+      if (C[key].kind === 'connect' && view.k < 1.6 && focusCity !== c) return;
+      var a = Math.min(1, (p.z - 0.12) * 4), r = 11 * ks, stem = 16 * ks, bx = p.x, by = p.y - stem - r;
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = 'rgba(240,239,236,0.55)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y - cityRadius(c)); ctx.lineTo(bx, by + r); ctx.stroke();
+      ctx.fillStyle = 'rgba(14,15,24,0.88)'; ctx.beginPath(); ctx.arc(bx, by, r, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = focusCity === c ? 'rgba(240,239,236,0.95)' : 'rgba(240,239,236,0.35)'; ctx.lineWidth = focusCity === c ? 1.6 : 1; ctx.stroke();
+      var sp = sprite(ICON[key]);
+      if (sp) {
+        var fit = (r * 1.25) / Math.max(sp.w, sp.h), w = sp.w * fit, h = sp.h * fit;
+        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(sp.cv, bx - w / 2, by - h / 2, w, h);
+      } else {
+        ctx.font = Math.round(13 * ks) + 'px ' + EMOJI_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fff'; ctx.fillText(ICON[key], bx, by);
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+  function drawCities(t) {
+    var keys = Object.keys(C);
+    keys.forEach(function (k) {
+      var c = C[k], p = P(c.lng, c.lat, 0); c.p = p;
+      if (p.z <= 0) return;
+      var r = cityRadius(c), fade = Math.min(1, p.z * 4);
+      var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3.2);
+      g.addColorStop(0, 'rgba(255,255,255,' + 0.55 * fade + ')'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, r * 3.2, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = 'rgba(240,239,236,' + fade + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 2 * Math.PI); ctx.fill();
+      if (focusCity === c && !REDUCED) {
+        for (var j = 0; j < 2; j++) {
+          var ph = ((t / 1400) + j / 2) % 1;
+          ctx.strokeStyle = 'rgba(240,239,236,' + (1 - ph) * 0.9 + ')'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(p.x, p.y, r + ph * 26, 0, 2 * Math.PI); ctx.stroke();
+        }
+      }
+    });
+    ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.textBaseline = 'middle';
+    keys.forEach(function (k) {
+      var c = C[k], p = c.p;
+      if (!p || p.z <= 0.15) return;
+      if (c.kind === 'connect' && view.k < 1.6 && focusCity !== c) return;
+      var a = Math.min(1, (p.z - 0.15) * 3) * (c.kind === 'connect' ? 0.75 : 1);
+      ctx.textAlign = c.al; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,4,11,' + 0.85 * a + ')';
+      ctx.strokeText(c.name, p.x + c.dx, p.y + c.dy);
+      ctx.fillStyle = 'rgba(240,239,236,' + a + ')'; ctx.fillText(c.name, p.x + c.dx, p.y + c.dy);
+    });
+  }
+
+  // ===================== camera, input, playback =====================
+  var anim = null, autoRotate = !REDUCED, lastT = 0, following = false, playing = false;
+  var scrub = document.getElementById('scrub'), scDate = document.getElementById('sc-date'), scDay = document.getElementById('sc-day'), scWhere = document.getElementById('sc-where');
+  var playBtn = document.getElementById('play');
+  function wrap(d) { return ((d + 540) % 360) - 180; }
+  function flyTo(lon, lat, k, ms) {
+    var from = { lon: view.lon, lat: view.lat, k: view.k };
+    anim = { from: from, to: { lon: from.lon + wrap(lon - from.lon), lat: lat, k: k }, t0: performance.now(), ms: REDUCED ? 1 : ms };
+    autoRotate = false;
+  }
+  function legZoom(d) { return d < 120 ? 5.5 : d < 700 ? 3.6 : d < 2500 ? 2.2 : d < 6000 ? 1.35 : 1.0; }
+  function camTarget(s) {
+    if (s.leg) { var p = pointOnLeg(s.leg, s.u); return [p[0], p[1], legZoom(s.leg.km)]; }
+    var c = s.city; return [c.lng, c.lat, c.kind === 'stay' ? 3.0 : 2.6];
+  }
+  var lastRow = -1;
+  function syncUI(s) {
+    scrub.value = now;
+    scDate.textContent = dateLabel(now);
+    scDay.textContent = 'Day ' + Math.min(TOTAL, Math.floor(now) + 1) + ' of ' + TOTAL;
+    scWhere.textContent = whereLabel(s);
+    var row = -1;
+    STEPS.forEach(function (st, k) { if (s.leg ? st.leg === s.leg : (st.type === 'city' && C[st.key] === s.city)) row = k; });
+    if (row !== lastRow) {
+      STEPS.forEach(function (st, k) { st.el.classList.toggle('on', timelineOn && k === row); });
+      if (row >= 0 && timelineOn) STEPS[row].el.scrollIntoView({ block: 'nearest' });
+      lastRow = row;
+    }
+  }
+  function frame(t) {
+    var dt = lastT ? Math.min(64, t - lastT) : 16; lastT = t;
+    if (playing) {
+      var s0 = stateAt(now), rate = s0.leg ? 0.11 : (now > 13.7 && now < 23.3 ? 3.2 : 0.75);
+      now = Math.min(TOTAL, now + rate * dt / 1000);
+      if (now >= TOTAL) { playing = false; playBtn.textContent = '▶ Play the trips'; }
+    }
+    var s = stateAt(now);
+    sel = timelineOn && s.leg ? s.leg : (timelineOn ? null : sel);
+    focusCity = timelineOn ? (s.leg ? s.leg.b : s.city) : focusCity;
+    if (anim) {
+      var u = Math.min(1, (t - anim.t0) / anim.ms), e = d3.easeCubicInOut(u);
+      view.lon = anim.from.lon + (anim.to.lon - anim.from.lon) * e;
+      view.lat = anim.from.lat + (anim.to.lat - anim.from.lat) * e;
+      view.k = anim.from.k + (anim.to.k - anim.from.k) * e;
+      if (u >= 1) { anim = null; syncZoom(); }
+    } else if (following) {
+      var tg = camTarget(s), f = 1 - Math.exp(-dt / 420), fk = 1 - Math.exp(-dt / 700);
+      view.lon += wrap(tg[0] - view.lon) * f; view.lat += (tg[1] - view.lat) * f; view.k += (tg[2] - view.k) * fk;
+    } else if (autoRotate) {
+      view.lon += dt * 0.005;
+    }
+    var sunLL = sunAt(T0 + now * 864e5); SUN = vec(sunLL[0], sunLL[1]);
+    setBasis();
+    drawSky();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    drawGlobe(sunLL);
+    drawArcs(t);
+    drawCities(t);
+    drawLandmarks();
+    if (timelineOn) drawVehicle(s);
+    syncUI(s);
+    requestAnimationFrame(frame);
+  }
+
+  var zoom = d3.zoom().scaleExtent([0.55, 7]);
+  var last = { x: 0, y: 0, k: 1 }, syncing = false;
+  zoom.on('start', function () { if (syncing) return; autoRotate = false; anim = null; following = false; stopPlay(); hideTip(); })
+      .on('zoom', function (ev) {
+        if (syncing) { last = ev.transform; return; }
+        var tr = ev.transform;
+        // zoom relative to the current view, so a flight stopped halfway never makes the globe jump
+        if (Math.abs(tr.k - last.k) > 1e-6) view.k = Math.max(0.55, Math.min(7, view.k * tr.k / last.k));
+        else {
+          var s = 0.28 / view.k;
+          view.lon -= (tr.x - last.x) * s;
+          view.lat = Math.max(-80, Math.min(80, view.lat + (tr.y - last.y) * s));
+        }
+        last = tr;
+      });
+  d3.select(scene).call(zoom).on('dblclick.zoom', null);
+  function syncZoom() { syncing = true; d3.select(scene).call(zoom.transform, d3.zoomIdentity.translate(last.x, last.y).scale(view.k)); syncing = false; }
+
+  var tip = document.getElementById('tip');
+  function hideTip() { tip.style.display = 'none'; }
+  function pick(mx, my) {
+    var best = null, bd = 1e9;
+    Object.keys(C).forEach(function (k) {
+      var c = C[k], p = c.p;
+      if (!p || p.z <= 0) return;
+      var d = Math.hypot(p.x - mx, p.y - my);
+      if (d < cityRadius(c) + 8 && d < bd) { bd = d; best = { city: c, key: k }; }
+    });
+    if (best) return best;
+    LEGS.forEach(function (l) {
+      (l.proj || []).forEach(function (run) {
+        for (var i = 0; i < run.length; i++) {
+          var d = Math.hypot(run[i].x - mx, run[i].y - my);
+          if (d < 9 && d < bd) { bd = d; best = { leg: l }; }
+        }
+      });
+    });
+    return best;
+  }
+  scene.addEventListener('pointermove', function (e) {
+    var h = pick(e.clientX, e.clientY);
+    if (!h) { hideTip(); scene.style.cursor = ''; return; }
+    scene.style.cursor = 'pointer';
+    if (h.city) {
+      var c = h.city;
+      tip.innerHTML = '<b>' + c.name + '</b> <span class="m">' + c.code + '</span><br><span class="m">' + c.note + '</span>' + (c.nights ? '<br>' + c.nights + ' nights' : '');
+    } else {
+      var l = h.leg;
+      tip.innerHTML = '<b>' + l.a.name + ' → ' + l.b.name + '</b><br>' + MODE[l.mode] + ' · ' + l.date + '<br><span class="m">' + fmt(l.km) + ' km</span>';
+    }
+    tip.style.display = 'block';
+    var x = e.clientX + 14, y = e.clientY + 14;
+    if (x + 270 > W) x = e.clientX - 270;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  });
+  scene.addEventListener('pointerleave', hideTip);
+  scene.addEventListener('click', function (e) {
+    var h = pick(e.clientX, e.clientY);
+    if (!h) return;
+    stopPlay();
+    var n = STEPS.findIndex(function (s) { return h.leg ? s.leg === h.leg : (s.type === 'city' && s.key === h.key); });
+    if (n >= 0) go(n);
+    else if (h.city) { anim = null; following = false; flyTo(h.city.lng, h.city.lat, 2.6, 1400); }
+  });
+
+  // A row or a click jumps the timeline to that leg or stay; the camera then follows.
+  function timeOf(step) {
+    if (step.type === 'leg') return step.leg.w0 + 0.0005;
+    for (var i = 0; i < LEGS.length; i++) if (LEGS[i].t === step.key) return LEGS[i].w1 + 0.02;
+    return 0;
+  }
+  function go(n) {
+    if (n < 0 || n >= STEPS.length) return;
+    timelineOn = true; anim = null; autoRotate = false; following = true;
+    now = timeOf(STEPS[n]);
+  }
+  function stopPlay() { playing = false; playBtn.textContent = '▶ Play the trips'; }
+  playBtn.addEventListener('click', function () {
+    if (playing) { stopPlay(); return; }
+    if (now >= TOTAL - 0.01) now = 0;
+    timelineOn = true; following = true; anim = null; autoRotate = false; playing = true;
+    playBtn.textContent = '❚❚ Pause';
+  });
+  scrub.addEventListener('input', function () {
+    stopPlay(); timelineOn = true; following = true; anim = null; autoRotate = false;
+    now = Math.max(0, Math.min(TOTAL, parseFloat(scrub.value) || 0));
+  });
+  document.getElementById('overview').addEventListener('click', function () {
+    stopPlay(); following = false; timelineOn = false; sel = null; focusCity = null;
+    STEPS.forEach(function (s) { s.el.classList.remove('on'); }); lastRow = -2;
+    flyTo(30, 25, 1, 1400);
+    setTimeout(function () { if (!following) autoRotate = !REDUCED; }, 1450);
+  });
+  (function paintTrack() {  // the two trips on the slider track
+    var a = 0, b = LEGS[6].w1 / TOTAL * 100, c = LEGS[7].w0 / TOTAL * 100;
+    scrub.style.background = 'linear-gradient(90deg, rgba(240,239,236,.55) ' + a + '%, rgba(240,239,236,.55) ' + b + '%, rgba(240,239,236,.14) ' + b +
+      '%, rgba(240,239,236,.14) ' + c + '%, rgba(240,239,236,.55) ' + c + '%, rgba(240,239,236,.55) 100%)';
+  })();
+
+  window.addEventListener('resize', layout);
+  layout();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
